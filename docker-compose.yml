@@ -1,0 +1,29 @@
+services:
+  api:
+    container_name: wallet-api
+    build: ./api
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./api/src:/go/src/app
+    environment:
+      DATABASE_URL: postgres://wallet:wallet@db:5432/wallet?sslmode=disable
+    tty: true
+    depends_on:
+      - db
+
+  db:
+    container_name: wallet-db
+    image: postgres:17
+    environment:
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: wallet
+      POSTGRES_DB: wallet
+    ports:
+      - "15432:5432"
+    volumes:
+      - wallet-db:/var/lib/postgresql/data
+
+volumes:
+  wallet-db:
+  
