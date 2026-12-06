@@ -9,6 +9,8 @@ import (
 )
 
 // ---- テスト用の偽物（DBの代わりに map で持つ） ----
+// usecase の手順を、DB なしで速く確かめるために使う。
+// DB を使った確認は infra/postgres のテストで行う。
 
 type fakeWalletRepo struct {
 	byOwner map[string]*domain.Wallet
@@ -26,7 +28,7 @@ func (r *fakeWalletRepo) Create(ctx context.Context, ownerSub string) (*domain.W
 	r.nextID++
 	w := &domain.Wallet{ID: r.nextID, OwnerSub: ownerSub}
 	r.byOwner[ownerSub] = w
-	c := *w
+	c := *w // DBと同じく、保存した値の写しを返す（返した値を変えても保存先が変わらないようにするため）
 	return &c, nil
 }
 
