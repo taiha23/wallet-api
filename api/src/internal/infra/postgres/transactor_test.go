@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/taiha/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/domain"
 )
 
 // newOwner は、テストごとにちがう人の名前を作る（前回のデータが DB に残っているため）

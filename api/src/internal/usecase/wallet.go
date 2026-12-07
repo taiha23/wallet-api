@@ -3,8 +3,8 @@ package usecase
 import (
 	"context"
 
-	"github.com/taiha/wallet-api/internal/domain"
-	"github.com/taiha/wallet-api/internal/repository"
+	"github.com/taiha23/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/repository"
 )
 
 // MaxChargeAmount は1回のチャージ上限（円）

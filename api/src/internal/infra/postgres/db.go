@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/taiha/wallet-api/internal/repository"
+	"github.com/taiha23/wallet-api/internal/repository"
 )
 
 // querier は、接続プール（pgxpool.Pool）とトランザクション（pgx.Tx）の共通部分。

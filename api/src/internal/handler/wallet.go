@@ -5,8 +5,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"github.com/taiha/wallet-api/internal/domain"
-	"github.com/taiha/wallet-api/internal/usecase"
+	"github.com/taiha23/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/usecase"
 )
 
 // WalletHandler は、HTTP のリクエストを受けて usecase を呼び、結果を JSON で返す

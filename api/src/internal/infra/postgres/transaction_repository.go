@@ -5,8 +5,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/taiha/wallet-api/internal/domain"
-	"github.com/taiha/wallet-api/internal/repository"
+	"github.com/taiha23/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/repository"
 )
 
 // TransactionRepository は repository.TransactionRepository の PostgreSQL 実装

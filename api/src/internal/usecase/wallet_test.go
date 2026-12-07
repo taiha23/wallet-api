@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/taiha/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/domain"
 )
 
 // ---- テスト用の偽物（DBの代わりに map で持つ） ----

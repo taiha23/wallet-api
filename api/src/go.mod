@@ -1,4 +1,4 @@
-module github.com/taiha/wallet-api
+module github.com/taiha23/wallet-api
 
 go 1.27.4
 

@@ -9,9 +9,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
-	"github.com/taiha/wallet-api/internal/handler"
-	"github.com/taiha/wallet-api/internal/infra/postgres"
-	"github.com/taiha/wallet-api/internal/usecase"
+	"github.com/taiha23/wallet-api/internal/handler"
+	"github.com/taiha23/wallet-api/internal/infra/postgres"
+	"github.com/taiha23/wallet-api/internal/usecase"
 )
 
 func main() {

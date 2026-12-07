@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/taiha/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/domain"
 )
 
 // 本物の DB（docker の PostgreSQL）につないで、SQL が正しく動くかを確かめる。

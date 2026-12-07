@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/taiha/wallet-api/internal/domain"
-	"github.com/taiha/wallet-api/internal/usecase"
+	"github.com/taiha23/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/usecase"
 )
 
 // newUsecase は、本物の DB につながった usecase を作る（main.go と同じ組み立て）

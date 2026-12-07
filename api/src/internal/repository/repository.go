@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/taiha/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/domain"
 )
 
 // WalletRepository はウォレットの読み書きの窓口。

@@ -6,7 +6,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"github.com/taiha/wallet-api/internal/domain"
+	"github.com/taiha23/wallet-api/internal/domain"
 )
 
 // errorResponse は、エラーのときに返す JSON の形（例：{"code": "WALLET_NOT_FOUND", "message": "…"}）
