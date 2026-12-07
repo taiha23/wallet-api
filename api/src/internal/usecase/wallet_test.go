@@ -45,6 +45,17 @@ func (r *fakeWalletRepo) FindByOwnerSubForUpdate(ctx context.Context, ownerSub s
 	return r.FindByOwnerSub(ctx, ownerSub)
 }
 
+func (r *fakeWalletRepo) FindByIDForUpdate(ctx context.Context, id int64) (*domain.Wallet, error) {
+	// map のキーは ownerSub なので、1つずつ見て ID が一致するものを探す（偽物はロック不要）
+	for _, w := range r.byOwner {
+		if w.ID == id {
+			c := *w // DBと同じく、保存した値の写しを返す
+			return &c, nil
+		}
+	}
+	return nil, domain.ErrWalletNotFound
+}
+
 func (r *fakeWalletRepo) UpdateBalance(ctx context.Context, w *domain.Wallet) error {
 	r.byOwner[w.OwnerSub].Balance = w.Balance
 	return nil
@@ -135,5 +146,66 @@ func TestCharge(t *testing.T) {
 				t.Errorf("取引の記録数 = %d, want %d", len(txs.created), tt.wantTxs)
 			}
 		})
+	}
+}
+
+func TestTransfer(t *testing.T) {
+	tests := []struct {
+		name      string
+		to        string // 送り先："bob"、"self"（自分）、"nobody"（いない）
+		amount    int64
+		wantAlice int64
+		wantBob   int64
+		wantTxs   int
+		wantErr   error
+	}{
+		{"500円送金", "bob", 500, 500, 500, 1, nil},
+		{"残高ちょうど", "bob", 1000, 0, 1000, 1, nil},
+		{"残高不足はエラー", "bob", 1001, 1000, 0, 0, domain.ErrInsufficientBalance},
+		{"0円はエラー", "bob", 0, 1000, 0, 0, domain.ErrInvalidAmount},
+		{"自分には送れない", "self", 500, 1000, 0, 0, domain.ErrSelfTransfer},
+		{"送り先がいない", "nobody", 500, 1000, 0, 0, domain.ErrWalletNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uc, wallets, txs := newTestUsecase()
+			ctx := context.Background()
+
+			// 準備：alice（残高1000）と bob（残高0）
+			alice, err := uc.CreateWallet(ctx, "alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bob, err := uc.CreateWallet(ctx, "bob")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wallets.byOwner["alice"].Balance = 1000 // 偽物の DB に直接入れる
+
+			// 表の名前から、送り先の財布 ID を決める
+			toID := map[string]int64{"bob": bob.ID, "self": alice.ID, "nobody": 999}[tt.to]
+
+			_, err = uc.Transfer(ctx, "alice", toID, tt.amount)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if got := wallets.byOwner["alice"].Balance; got != tt.wantAlice {
+				t.Errorf("alice の残高 = %d, want %d", got, tt.wantAlice)
+			}
+			if got := wallets.byOwner["bob"].Balance; got != tt.wantBob {
+				t.Errorf("bob の残高 = %d, want %d", got, tt.wantBob)
+			}
+			if len(txs.created) != tt.wantTxs {
+				t.Errorf("取引の記録数 = %d, want %d", len(txs.created), tt.wantTxs)
+			}
+		})
+	}
+}
+
+// 送り元（自分）の財布がないときは「見つからない」
+func TestTransfer_NoWallet(t *testing.T) {
+	uc, _, _ := newTestUsecase()
+	if _, err := uc.Transfer(context.Background(), "nobody", 1, 100); !errors.Is(err, domain.ErrWalletNotFound) {
+		t.Errorf("err = %v, want %v", err, domain.ErrWalletNotFound)
 	}
 }

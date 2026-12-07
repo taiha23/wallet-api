@@ -55,10 +55,17 @@ func (r *WalletRepository) FindByOwnerSubForUpdate(ctx context.Context, ownerSub
 		`SELECT id, owner_sub, balance FROM wallets WHERE owner_sub = $1 FOR UPDATE`, ownerSub)
 }
 
-// find は2つの検索の共通部分。小文字で始まる名前はパッケージの外から見えない（内部用）
-func (r *WalletRepository) find(ctx context.Context, sql, ownerSub string) (*domain.Wallet, error) {
+// FindByIDForUpdate は ID で探して行ロック。送金で2つの財布をロックするときに使う
+func (r *WalletRepository) FindByIDForUpdate(ctx context.Context, id int64) (*domain.Wallet, error) {
+	return r.find(ctx,
+		`SELECT id, owner_sub, balance FROM wallets WHERE id = $1 FOR UPDATE`, id)
+}
+
+// find は検索の共通部分。小文字で始まる名前はパッケージの外から見えない（内部用）。
+// arg any は、ownerSub（文字列）でも id（数値）でも渡せるようにするため
+func (r *WalletRepository) find(ctx context.Context, sql string, arg any) (*domain.Wallet, error) {
 	w := &domain.Wallet{}
-	err := conn(ctx, r.pool).QueryRow(ctx, sql, ownerSub).Scan(&w.ID, &w.OwnerSub, &w.Balance)
+	err := conn(ctx, r.pool).QueryRow(ctx, sql, arg).Scan(&w.ID, &w.OwnerSub, &w.Balance)
 	if errors.Is(err, pgx.ErrNoRows) { // 行がない → domain のエラーに変換する
 		return nil, domain.ErrWalletNotFound
 	}

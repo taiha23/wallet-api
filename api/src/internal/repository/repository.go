@@ -13,6 +13,8 @@ type WalletRepository interface {
 	FindByOwnerSub(ctx context.Context, ownerSub string) (*domain.Wallet, error)
 	// FindByOwnerSubForUpdate は行ロックを取って読む。トランザクションの中で使う
 	FindByOwnerSubForUpdate(ctx context.Context, ownerSub string) (*domain.Wallet, error)
+	// FindByIDForUpdate は財布の ID で探し、行ロックを取って読む。送金で2つの財布をロックするときに使う
+	FindByIDForUpdate(ctx context.Context, id int64) (*domain.Wallet, error)
 	UpdateBalance(ctx context.Context, w *domain.Wallet) error
 }
 

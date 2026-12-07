@@ -24,6 +24,7 @@ func (h *WalletHandler) Register(e *echo.Echo, auth echo.MiddlewareFunc) {
 	e.POST("/wallets", h.create, auth)
 	e.GET("/wallets/me", h.get, auth)
 	e.POST("/wallets/me/charges", h.charge, auth)
+	e.POST("/transfers", h.transfer, auth)
 }
 
 // walletResponse は、返す JSON の形。`json:"id"` は JSON での項目名
@@ -69,6 +70,25 @@ func (h *WalletHandler) charge(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, errorResponse{Code: "INVALID_REQUEST", Message: "リクエストの形が正しくありません"})
 	}
 	w, err := h.uc.Charge(c.Request().Context(), ownerSub(c), req.Amount)
+	if err != nil {
+		return writeError(c, err)
+	}
+	return c.JSON(http.StatusOK, toResponse(w))
+}
+
+// transferRequest は、送金で受け取る JSON の形（例：{"to_wallet_id": 16, "amount": 500}）
+type transferRequest struct {
+	ToWalletID int64 `json:"to_wallet_id"`
+	Amount     int64 `json:"amount"`
+}
+
+// POST /transfers：送金する。返すのは送ったあとの自分の財布
+func (h *WalletHandler) transfer(c echo.Context) error {
+	var req transferRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, errorResponse{Code: "INVALID_REQUEST", Message: "リクエストの形が正しくありません"})
+	}
+	w, err := h.uc.Transfer(c.Request().Context(), ownerSub(c), req.ToWalletID, req.Amount)
 	if err != nil {
 		return writeError(c, err)
 	}
