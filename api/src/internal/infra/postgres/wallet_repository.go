@@ -62,7 +62,8 @@ func (r *WalletRepository) FindByIDForUpdate(ctx context.Context, id int64) (*do
 }
 
 // find は検索の共通部分。小文字で始まる名前はパッケージの外から見えない（内部用）。
-// arg any は、ownerSub（文字列）でも id（数値）でも渡せるようにするため
+// arg any は、ownerSub（文字列）でも id（数値）でも渡せるようにするため。
+// SQL の $1 に合う型を渡すこと（組み合わせの間違いはコンパイルでは見つからず、実行時に DB のエラーになる）
 func (r *WalletRepository) find(ctx context.Context, sql string, arg any) (*domain.Wallet, error) {
 	w := &domain.Wallet{}
 	err := conn(ctx, r.pool).QueryRow(ctx, sql, arg).Scan(&w.ID, &w.OwnerSub, &w.Balance)

@@ -2,6 +2,8 @@ package domain
 
 import "errors"
 
+// Wallet 自身のルール（Deposit・Withdraw）が返すエラー。
+// ウォレットを探す・操作するときのエラーは errors.go にまとめている
 var (
 	ErrInvalidAmount       = errors.New("invalid amount")
 	ErrInsufficientBalance = errors.New("insufficient balance")

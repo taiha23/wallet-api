@@ -25,7 +25,6 @@ func main() {
 	defer pool.Close()
 
 	// 組み立て（依存性の注入）：本物の repository を usecase に渡す。
-	// たとえでは、販売店が条件に合う車種（PostgreSQL 版）を選んで納車するところ
 	walletUC := usecase.NewWalletUsecase(
 		postgres.NewWalletRepository(pool),
 		postgres.NewTransactionRepository(pool),
