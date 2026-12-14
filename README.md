@@ -22,6 +22,7 @@ Go で作った、PayPay の残高送金を小さくしたウォレット API �
    - DB の読み書きはインターフェースを通すので、usecase のテストは DB なしで動く（偽物のリポジトリに差し替え）
 3. **テストを書きながら開発**
    - domain・usecase は単体テスト、infra（PostgreSQL 実装）は docker の PostgreSQL に対する結合テスト
+   - handler は httptest で、HTTP のリクエストから DB までを通して確かめる（ステータスコードと JSON）
 
 ## フォルダ構成
 
@@ -75,14 +76,13 @@ VS Code の Dev Container（`.devcontainer/`）で api コンテナに入って�
 docker compose exec api make test
 ```
 
-infra のテストは docker の PostgreSQL を使います（`DATABASE_URL` が無い環境では飛ばします）。
+infra と handler のテストは docker の PostgreSQL を使います（`DATABASE_URL` が無い環境では飛ばします）。
 
 ## これから
 
 - Keycloak を使った認証（JWT の検証）
 - Idempotency-Key による二重送金の防止
 - 取引履歴の API、Swagger（OpenAPI）
-- handler のテスト（httptest）
 - GitHub Actions でのテストの自動実行
 
 ## 開発の進め方
