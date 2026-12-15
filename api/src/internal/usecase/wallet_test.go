@@ -164,7 +164,9 @@ func TestTransfer(t *testing.T) {
 		{"残高不足はエラー", "bob", 1001, 1000, 0, 0, domain.ErrInsufficientBalance},
 		{"0円はエラー", "bob", 0, 1000, 0, 0, domain.ErrInvalidAmount},
 		{"自分には送れない", "self", 500, 1000, 0, 0, domain.ErrSelfTransfer},
-		{"送り先がいない", "nobody", 500, 1000, 0, 0, domain.ErrWalletNotFound},
+		{"送り先がいない（自分より大きい ID）", "nobody", 500, 1000, 0, 0, domain.ErrWalletNotFound},
+		// 送り先の ID が自分より小さいと、先にロックする側（ID の小さいほう）で見つからない（wallet.go 94行目）
+		{"送り先がいない（自分より小さい ID）", "nobody-small", 500, 1000, 0, 0, domain.ErrWalletNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -183,7 +185,7 @@ func TestTransfer(t *testing.T) {
 			wallets.byOwner["alice"].Balance = 1000 // 偽物の DB に直接入れる
 
 			// 表の名前から、送り先の財布 ID を決める
-			toID := map[string]int64{"bob": bob.ID, "self": alice.ID, "nobody": 999}[tt.to]
+			toID := map[string]int64{"bob": bob.ID, "self": alice.ID, "nobody": 999, "nobody-small": 0}[tt.to]
 
 			_, err = uc.Transfer(ctx, "alice", toID, tt.amount)
 			if !errors.Is(err, tt.wantErr) {
@@ -199,6 +201,43 @@ func TestTransfer(t *testing.T) {
 				t.Errorf("取引の記録数 = %d, want %d", len(txs.created), tt.wantTxs)
 			}
 		})
+	}
+}
+
+// 大きい ID（bob）から小さい ID（alice）へ送る。
+// ID の小さい順にロックするため、送る側と受け取る側を入れ替える処理（wallet.go 90・103行目）を通す
+func TestTransfer_FromLargerID(t *testing.T) {
+	uc, wallets, txs := newTestUsecase()
+	ctx := context.Background()
+
+	alice, err := uc.CreateWallet(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := uc.CreateWallet(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bob.ID <= alice.ID {
+		t.Fatalf("前提が違う：bob の ID（%d）が alice の ID（%d）より大きくない", bob.ID, alice.ID)
+	}
+	wallets.byOwner["bob"].Balance = 1000 // 偽物の DB に直接入れる
+
+	got, err := uc.Transfer(ctx, "bob", alice.ID, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Balance != 700 { // Transfer が返すのは送った側（bob）の財布
+		t.Errorf("返ってきた残高 = %d, want 700", got.Balance)
+	}
+	if b := wallets.byOwner["alice"].Balance; b != 300 {
+		t.Errorf("alice の残高 = %d, want 300", b)
+	}
+	if b := wallets.byOwner["bob"].Balance; b != 700 {
+		t.Errorf("bob の残高 = %d, want 700", b)
+	}
+	if len(txs.created) != 1 {
+		t.Errorf("取引の記録数 = %d, want 1", len(txs.created))
 	}
 }
 

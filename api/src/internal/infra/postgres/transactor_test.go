@@ -133,3 +133,34 @@ func TestWalletRepository_FindByOwnerSubForUpdate(t *testing.T) {
 		t.Errorf("存在しない人: err = %v, want %v", err, domain.ErrWalletNotFound)
 	}
 }
+
+// DB が使えない（接続を閉じた）とき、DB のエラーをそのまま返す。
+// 「見つからない」「すでにある」と取り違えないことを確かめる（wallet_repository.go 42・74行目、db.go 49行目）
+func TestClosedPool(t *testing.T) {
+	pool := newTestPool(t)
+	pool.Close() // 先に接続を閉じて、DB が使えない状態を作る
+	ctx := context.Background()
+	wallets := NewWalletRepository(pool)
+
+	_, err := wallets.Create(ctx, newOwner())
+	if err == nil || errors.Is(err, domain.ErrWalletAlreadyExists) {
+		t.Errorf("Create: err = %v, want DB のエラー", err)
+	}
+
+	_, err = wallets.FindByOwnerSub(ctx, newOwner())
+	if err == nil || errors.Is(err, domain.ErrWalletNotFound) {
+		t.Errorf("FindByOwnerSub: err = %v, want DB のエラー", err)
+	}
+
+	called := false
+	err = NewTransactor(pool).WithinTx(ctx, func(ctx context.Context) error {
+		called = true
+		return nil
+	})
+	if err == nil {
+		t.Error("WithinTx: err = nil, want DB のエラー（BEGIN できない）")
+	}
+	if called {
+		t.Error("BEGIN できないのに、渡した処理が実行された")
+	}
+}

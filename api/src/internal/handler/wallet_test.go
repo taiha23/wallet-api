@@ -22,8 +22,8 @@ import (
 // サーバーは起動せず、httptest でリクエストを1回ずつ Echo に直接渡す。
 // usecase の先は本物の DB（docker の PostgreSQL）。DATABASE_URL がないとき（コンテナの外など）は飛ばす
 
-// newTestServer は、本物の DB につないだ Echo を作る。組み立て方は main.go と同じ
-func newTestServer(t *testing.T) *echo.Echo {
+// newTestPool は、本物の DB（docker の PostgreSQL）への接続を作る。DATABASE_URL がなければ飛ばす
+func newTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -33,8 +33,12 @@ func newTestServer(t *testing.T) *echo.Echo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close) // テストが終わったら接続を閉じる
+	t.Cleanup(pool.Close) // テストが終わったら接続を閉じる（閉じ済みでも問題ない）
+	return pool
+}
 
+// newServer は、渡された接続を使う Echo を作る。組み立て方は main.go と同じ
+func newServer(pool *pgxpool.Pool) *echo.Echo {
 	uc := usecase.NewWalletUsecase(
 		postgres.NewWalletRepository(pool),
 		postgres.NewTransactionRepository(pool),
@@ -43,6 +47,12 @@ func newTestServer(t *testing.T) *echo.Echo {
 	e := echo.New()
 	NewWalletHandler(uc).Register(e, DevAuth)
 	return e
+}
+
+// newTestServer は、本物の DB につないだ Echo を作る
+func newTestServer(t *testing.T) *echo.Echo {
+	t.Helper()
+	return newServer(newTestPool(t))
 }
 
 // newOwner は、テストごとにちがう人の名前を作る（前回のデータが DB に残っているため）
@@ -156,5 +166,17 @@ func TestTransferAPI(t *testing.T) {
 		{"残高不足", http.MethodPost, "/transfers", alice, transfer(bobID, 1000), http.StatusUnprocessableEntity, 0, "INSUFFICIENT_BALANCE"},
 		{"自分には送れない", http.MethodPost, "/transfers", alice, transfer(aliceID, 100), http.StatusBadRequest, 0, "SELF_TRANSFER"},
 		{"送り先がいない", http.MethodPost, "/transfers", alice, transfer(-1, 100), http.StatusNotFound, 0, "WALLET_NOT_FOUND"},
+		{"JSON の形が違う", http.MethodPost, "/transfers", alice, `{"to_wallet_id": "abc"}`, http.StatusBadRequest, 0, "INVALID_REQUEST"},
+	})
+}
+
+// 想定外のエラー（DB が使えないなど）は 500 を返し、中身は利用者に見せない（handler/errors.go の default）
+func TestInternalError(t *testing.T) {
+	pool := newTestPool(t)
+	pool.Close() // 先に接続を閉じて、DB が使えない状態を作る
+	e := newServer(pool)
+
+	runCases(t, e, []apiCase{
+		{"DB が使えない", http.MethodGet, "/wallets/me", newOwner(), "", http.StatusInternalServerError, 0, "INTERNAL_ERROR"},
 	})
 }
