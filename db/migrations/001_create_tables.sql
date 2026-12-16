@@ -7,7 +7,7 @@ CREATE TABLE wallets (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 取引履歴：チャージは from_wallet_id が NULL
+-- 取引明細：チャージは from_wallet_id が NULL
 CREATE TABLE transactions (
     id             BIGSERIAL   PRIMARY KEY,
     type           TEXT        NOT NULL CHECK (type IN ('charge', 'transfer')),

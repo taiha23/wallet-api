@@ -56,7 +56,7 @@ func newTestServer(t *testing.T) *echo.Echo {
 	return newServer(newTestPool(t))
 }
 
-// newOwner は、テストごとにちがう人の名前を作る（前回のデータが DB に残っているため）
+// newOwner は、テストごとにちがう人の名前を作る（前回のテストのデータが DB に残っているため）
 func newOwner() string {
 	return fmt.Sprintf("handler-test-%d", time.Now().UnixNano())
 }

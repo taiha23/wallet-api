@@ -20,7 +20,7 @@ func NewTransactionRepository(pool *pgxpool.Pool) *TransactionRepository {
 	return &TransactionRepository{pool: pool}
 }
 
-// Create は取引明細を1行書く。FromWalletID が nil（チャージ）なら DB には NULL が入る
+// Create は、取引明細を1行記録する。FromWalletID が nil（チャージ）なら DB には NULL が入る
 func (r *TransactionRepository) Create(ctx context.Context, t *domain.Transaction) error {
 	return conn(ctx, r.pool).QueryRow(ctx,
 		`INSERT INTO transactions (type, from_wallet_id, to_wallet_id, amount)

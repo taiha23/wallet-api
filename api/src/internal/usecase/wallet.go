@@ -11,6 +11,11 @@ import (
 // MaxChargeAmount は1回のチャージ上限（円）
 const MaxChargeAmount int64 = 100_000
 
+// WalletUsecase は、このアプリでできること（ウォレットの操作）の手順をまとめたもの。
+//   - CreateWallet：ウォレットを作る（1人1つまで）
+//   - GetWallet：残高照会
+//   - Charge：チャージ
+//   - Transfer：送金（二重送金の防止つき）
 type WalletUsecase struct {
 	wallets repository.WalletRepository
 	txs     repository.TransactionRepository
@@ -27,17 +32,17 @@ func NewWalletUsecase(
 	return &WalletUsecase{wallets: wallets, txs: txs, tx: tx, idem: idem}
 }
 
-// CreateWallet は本人のウォレットを作る。1人1つまで
+// CreateWallet は、ウォレットを作る。1人1つまで
 func (u *WalletUsecase) CreateWallet(ctx context.Context, ownerSub string) (*domain.Wallet, error) {
 	return u.wallets.Create(ctx, ownerSub)
 }
 
-// GetWallet は本人のウォレット（残高）を返す
+// GetWallet は、残高照会
 func (u *WalletUsecase) GetWallet(ctx context.Context, ownerSub string) (*domain.Wallet, error) {
 	return u.wallets.FindByOwnerSub(ctx, ownerSub)
 }
 
-// Charge は残高を増やし、取引を記録する。両方を1つのトランザクションで行う
+// Charge は、チャージ。残高を増やし、取引を記録する。両方を1つのトランザクションで行う
 func (u *WalletUsecase) Charge(ctx context.Context, ownerSub string, amount int64) (*domain.Wallet, error) {
 	if amount > MaxChargeAmount {
 		return nil, domain.ErrInvalidAmount
@@ -71,17 +76,16 @@ func (u *WalletUsecase) Charge(ctx context.Context, ownerSub string, amount int6
 	return result, nil
 }
 
-// Transfer は、自分の財布から toWalletID の財布へ amount 円送る。
+// Transfer は、送金。自分のウォレットから toWalletID のウォレットへ amount 円送る。
 // 2つの残高の更新と取引明細の記録を、1つのトランザクションで行う。
-// key（Idempotency-Key）が前回と同じなら、送金はせずに前回の結果（今の自分の財布）を返す（二重送金の防止）
+// 同じ key（Idempotency-Key）での2回目以降の送金は二重送金とみなし、送金せずに1回目の結果（今の自分のウォレット）を返す
 func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletID int64, amount int64, key string) (*domain.Wallet, error) {
 	if key == "" {
 		return nil, domain.ErrIdempotencyKeyRequired
 	}
 	result, err := u.transfer(ctx, ownerSub, toWalletID, amount, key)
 	if errors.Is(err, domain.ErrIdempotencyKeyDuplicated) {
-		// 同じキーがほぼ同時に届き、ほかの送金が先に記録していた。
-		// こちらの送金は取り消し済み（ROLLBACK）なので、前回の結果を返す
+		// 二重送金なので、1回目の結果を返す
 		return u.replay(ctx, ownerSub, toWalletID, amount, key)
 	}
 	return result, err
@@ -91,7 +95,7 @@ func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletI
 func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletID int64, amount int64, key string) (*domain.Wallet, error) {
 	var result *domain.Wallet
 	err := u.tx.WithinTx(ctx, func(ctx context.Context) error {
-		// ① 自分の財布の ID を知る（ここではまだロックしない）
+		// ① 自分のウォレットの ID を知る（ここではまだロックしない）
 		me, err := u.wallets.FindByOwnerSub(ctx, ownerSub)
 		if err != nil {
 			return err
@@ -100,7 +104,7 @@ func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletI
 			return domain.ErrSelfTransfer
 		}
 
-		// ② 2つの財布を、ID の小さい順にロックして読む。
+		// ② 2つのウォレットを、ID の小さい順にロックして読む。
 		//    順番を決めておかないと、A→B と B→A が同時に来たとき、
 		//    お互いが相手のロックを待ち続けて止まる（デッドロック）
 		firstID, secondID := me.ID, toWalletID
@@ -121,7 +125,7 @@ func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletI
 			from, to = second, first
 		}
 
-		// ③ 同じキーを前に使っていたら、送金はせずに前回の結果を返す。
+		// ③ 二重送金なら、送金せずに1回目の結果を返す。
 		//    ロックのあとに調べるので、同じキーの2回目は、1回目が終わるのを待ってから調べることになる
 		prev, err := u.idem.Find(ctx, from.ID, key)
 		if err != nil {
@@ -131,7 +135,7 @@ func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletI
 			if prev.ToWalletID != toWalletID || prev.Amount != amount {
 				return domain.ErrIdempotencyKeyMismatch // 同じキーで中身が違う（キーの使い回しの間違い）
 			}
-			result = from // 何も変えずに、今の自分の財布を返す
+			result = from // 何も変えずに、今の自分のウォレットを返す
 			return nil
 		}
 
@@ -162,7 +166,7 @@ func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletI
 			return err
 		}
 
-		// ⑦ キーと取引を結び付けて記録する。同じキーが先に記録されていたら、ここでエラーになり、①〜⑥は取り消される
+		// ⑦ キーと取引を結び付けて記録する。二重送金なら、ここでエラーになり、①〜⑥は取り消される
 		if err := u.idem.Create(ctx, from.ID, key, t.ID); err != nil {
 			return err
 		}
@@ -175,7 +179,7 @@ func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletI
 	return result, nil
 }
 
-// replay は、同じキーで先に記録された送金の結果（今の自分の財布）を返す
+// replay は、二重送金のときに1回目の結果（今の自分のウォレット）を返す
 func (u *WalletUsecase) replay(ctx context.Context, ownerSub string, toWalletID int64, amount int64, key string) (*domain.Wallet, error) {
 	me, err := u.wallets.FindByOwnerSub(ctx, ownerSub)
 	if err != nil {

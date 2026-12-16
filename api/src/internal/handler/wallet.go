@@ -82,7 +82,7 @@ type transferRequest struct {
 	Amount     int64 `json:"amount"`
 }
 
-// POST /transfers：送金する。返すのは送ったあとの自分の財布。
+// POST /transfers：送金する。返すのは送ったあとの自分のウォレット。
 // 見出し Idempotency-Key（二重送金を防ぐ使い捨てのキー）が必須。同じキーなら、2回目以降は送金しない
 func (h *WalletHandler) transfer(c echo.Context) error {
 	var req transferRequest

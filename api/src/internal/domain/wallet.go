@@ -2,14 +2,14 @@ package domain
 
 import "errors"
 
-// Wallet 自身のルール（Deposit・Withdraw）が返すエラー。
+// ウォレット自身のルール（Deposit・Withdraw）が返すエラー。
 // ウォレットを探す・操作するときのエラーは errors.go にまとめている
 var (
 	ErrInvalidAmount       = errors.New("invalid amount")
 	ErrInsufficientBalance = errors.New("insufficient balance")
 )
 
-// Wallet は1ユーザーの財布。OwnerSub は Keycloak のユーザーID
+// Wallet は1ユーザーのウォレット。OwnerSub は Keycloak のユーザーID
 type Wallet struct {
 	ID       int64
 	OwnerSub string

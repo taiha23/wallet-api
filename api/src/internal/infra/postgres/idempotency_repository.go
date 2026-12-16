@@ -24,7 +24,7 @@ func NewIdempotencyRepository(pool *pgxpool.Pool) *IdempotencyRepository {
 	return &IdempotencyRepository{pool: pool}
 }
 
-// Find は、その財布でそのキーを使った取引を返す。まだ使っていなければ nil を返す
+// Find は、そのウォレットでそのキーを使った取引を返す。まだ使っていなければ nil を返す
 func (r *IdempotencyRepository) Find(ctx context.Context, walletID int64, key string) (*domain.Transaction, error) {
 	t := &domain.Transaction{}
 	var typ string // DB の type 列は文字列なので、いったん string で受けてから TransactionType に変える
@@ -51,7 +51,7 @@ func (r *IdempotencyRepository) Create(ctx context.Context, walletID int64, key 
 		`INSERT INTO idempotency_keys (wallet_id, key, transaction_id) VALUES ($1, $2, $3)`,
 		walletID, key, transactionID,
 	)
-	// 23505 = 一意制約違反（同じ財布で同じキーがすでにある）→ domain のエラーに変換する
+	// 23505 = 一意制約違反（同じウォレットで同じキーがすでにある）→ domain のエラーに変換する
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return domain.ErrIdempotencyKeyDuplicated

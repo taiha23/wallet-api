@@ -55,7 +55,7 @@ func (r *WalletRepository) FindByOwnerSubForUpdate(ctx context.Context, ownerSub
 		`SELECT id, owner_sub, balance FROM wallets WHERE owner_sub = $1 FOR UPDATE`, ownerSub)
 }
 
-// FindByIDForUpdate は ID で探して行ロック。送金で2つの財布をロックするときに使う
+// FindByIDForUpdate は ID で探して行ロック。送金で2つのウォレットをロックするときに使う
 func (r *WalletRepository) FindByIDForUpdate(ctx context.Context, id int64) (*domain.Wallet, error) {
 	return r.find(ctx,
 		`SELECT id, owner_sub, balance FROM wallets WHERE id = $1 FOR UPDATE`, id)

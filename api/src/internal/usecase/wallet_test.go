@@ -72,7 +72,7 @@ func (r *fakeTxRepo) Create(ctx context.Context, t *domain.Transaction) error {
 	return nil
 }
 
-// fakeIdemRepo は、二重送金を防ぐキーの偽物。「財布の ID とキー」の組を map のキーにする
+// fakeIdemRepo は、二重送金を防ぐキーの偽物。「ウォレットの ID とキー」の組を map のキーにする
 type fakeIdemRepo struct {
 	txs     *fakeTxRepo // キーに結び付いた取引を探すために、取引の偽物も見る
 	records map[string]int64
@@ -215,7 +215,7 @@ func TestTransfer(t *testing.T) {
 			}
 			wallets.byOwner["alice"].Balance = 1000 // 偽物の DB に直接入れる
 
-			// 表の名前から、送り先の財布 ID を決める
+			// 表の名前から、送り先のウォレット ID を決める
 			toID := map[string]int64{"bob": bob.ID, "self": alice.ID, "nobody": 999, "nobody-small": 0}[tt.to]
 
 			_, err = uc.Transfer(ctx, "alice", toID, tt.amount, "key-1")
@@ -258,7 +258,7 @@ func TestTransfer_FromLargerID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Balance != 700 { // Transfer が返すのは送った側（bob）の財布
+	if got.Balance != 700 { // Transfer が返すのは送った側（bob）のウォレット
 		t.Errorf("返ってきた残高 = %d, want 700", got.Balance)
 	}
 	if b := wallets.byOwner["alice"].Balance; b != 300 {
@@ -272,7 +272,7 @@ func TestTransfer_FromLargerID(t *testing.T) {
 	}
 }
 
-// 送り元（自分）の財布がないときは「見つからない」
+// 送り元（自分）のウォレットがないときは「見つからない」
 func TestTransfer_NoWallet(t *testing.T) {
 	uc, _, _ := newTestUsecase()
 	if _, err := uc.Transfer(context.Background(), "nobody", 1, 100, "key-1"); !errors.Is(err, domain.ErrWalletNotFound) {
@@ -313,7 +313,7 @@ func TestTransfer_IdempotencyKeyRequired(t *testing.T) {
 	}
 }
 
-// 同じキーで2回送っても、送金は1回だけ。2回目は前回の結果（今の財布）を返す
+// 同じキーで2回送っても、送金は1回だけ。2回目は1回目の結果（今のウォレット）を返す
 func TestTransfer_SameKeyTwice(t *testing.T) {
 	uc, wallets, txs, bob := newAliceAndBob(t)
 	ctx := context.Background()
@@ -337,7 +337,7 @@ func TestTransfer_SameKeyTwice(t *testing.T) {
 	}
 }
 
-// 同じキーで、金額や送り先が前回と違えばエラー（キーの使い回しの間違い）
+// 同じキーで、金額や送り先が1回目と違えばエラー（キーの使い回しの間違い）
 func TestTransfer_SameKeyDifferentBody(t *testing.T) {
 	uc, wallets, txs, bob := newAliceAndBob(t)
 	ctx := context.Background()

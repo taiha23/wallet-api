@@ -13,9 +13,9 @@ Go で作った、PayPay の残高送金を小さくしたウォレット API �
 ## 見せどころ
 
 1. **送金で残高が狂わない仕組み**
-   - 2つの財布の残高の更新と、取引明細の記録を、1つのトランザクションで行う（途中で失敗したら全部取り消す）
-   - 2つの財布を `SELECT … FOR UPDATE` で行ロックしてから更新する
-   - ロックする順番を財布の ID の小さい順に固定し、A→B と B→A が同時に来てもデッドロックしない
+   - 2つのウォレットの残高の更新と、取引明細の記録を、1つのトランザクションで行う（途中で失敗したら全部取り消す）
+   - 2つのウォレットを `SELECT … FOR UPDATE` で行ロックしてから更新する
+   - ロックする順番をウォレットの ID の小さい順に固定し、A→B と B→A が同時に来てもデッドロックしない
    - 本物の DB に対して「同時に20回送金しても、残高と成功回数が合う」「逆向きに同時に送ってもデッドロックしない」ことをテストで確かめている（`internal/infra/postgres/transfer_test.go`）
 2. **クリーンアーキテクチャ**
    - お金のルール（残高はマイナスにならない、チャージは1回10万円まで など）は domain と usecase に置き、DB や Echo を知らない
@@ -31,7 +31,7 @@ api/src/
 ├── cmd/api/main.go           … 起動。各層を組み立てる（依存性の注入）
 └── internal/
     ├── domain/               … Wallet・Transaction とお金のルール
-    ├── usecase/              … ウォレット作成・残高照会・チャージ・送金の手順
+    ├── usecase/              … ウォレットの作成・残高照会・チャージ・送金の手順
     ├── repository/           … DB の読み書きの窓口（インターフェース）
     ├── infra/postgres/       … repository の PostgreSQL 実装
     └── handler/              … HTTP の受け口（Echo）
@@ -47,7 +47,7 @@ db/migrations/                … テーブル作成の SQL
 | POST | /wallets | 自分のウォレットを作る（1人1つまで、二重作成は 409） |
 | GET | /wallets/me | 残高を見る |
 | POST | /wallets/me/charges | チャージする（`{"amount": 1000}`、1円以上・1回10万円まで） |
-| POST | /transfers | 送金する（`{"to_wallet_id": 16, "amount": 500}`、残高不足は 422、自分宛ては 400）。見出し `Idempotency-Key` が必須で、同じキーの2回目以降は送金せずに前回の結果を返す（同じキーで内容が違えば 409） |
+| POST | /transfers | 送金する（`{"to_wallet_id": 16, "amount": 500}`、残高不足は 422、自分宛ては 400）。見出し `Idempotency-Key` が必須で、同じキーの2回目以降は送金せずに1回目の結果を返す（同じキーで内容が違えば 409） |
 
 エラーは `{"code": "INSUFFICIENT_BALANCE", "message": "…"}` の形で返します。
 
@@ -81,7 +81,7 @@ infra と handler のテストは docker の PostgreSQL を使います（`DATAB
 ## これから
 
 - Keycloak を使った認証（JWT の検証）
-- 取引履歴の API、Swagger（OpenAPI）
+- 取引明細の API、Swagger（OpenAPI）
 - GitHub Actions でのテストの自動実行
 
 ## 開発の進め方

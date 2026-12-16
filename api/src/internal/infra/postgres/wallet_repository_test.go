@@ -33,7 +33,7 @@ func TestWalletRepository(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	repo := NewWalletRepository(pool)
-	// 毎回ちがう人にする（前回のテストの財布が DB に残っているため）
+	// 毎回ちがう人にする（前回のテストのウォレットが DB に残っているため）
 	owner := fmt.Sprintf("test-%d", time.Now().UnixNano())
 
 	// 作れる

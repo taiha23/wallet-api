@@ -22,7 +22,7 @@ func newUsecase(t *testing.T) *usecase.WalletUsecase {
 	)
 }
 
-// newWalletWith は、残高 balance 円の財布を作り、その財布を返す
+// newWalletWith は、残高 balance 円のウォレットを作り、そのウォレットを返す
 func newWalletWith(t *testing.T, uc *usecase.WalletUsecase, owner string, balance int64) *domain.Wallet {
 	ctx := context.Background()
 	w, err := uc.CreateWallet(ctx, owner)
@@ -135,7 +135,7 @@ func TestTransfer_NoDeadlock(t *testing.T) {
 }
 
 // 同じキーの送金が、ほぼ同時に10回届いても、送金は1回だけ。
-// 10回ともエラーにならず、前回の結果（今の財布）を返す
+// 10回ともエラーにならず、1回目の結果（今のウォレット）を返す
 func TestTransfer_SameKeyConcurrent(t *testing.T) {
 	uc := newUsecase(t)
 	ctx := context.Background()

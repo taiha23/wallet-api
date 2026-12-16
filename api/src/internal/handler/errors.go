@@ -26,7 +26,7 @@ func writeError(c echo.Context, err error) error {
 	case errors.Is(err, domain.ErrInvalidAmount):
 		return c.JSON(http.StatusBadRequest, errorResponse{Code: "INVALID_AMOUNT", Message: "金額が正しくありません（1円以上、上限あり）"}) // 400
 	case errors.Is(err, domain.ErrSelfTransfer):
-		return c.JSON(http.StatusBadRequest, errorResponse{Code: "SELF_TRANSFER", Message: "自分の財布には送れません"}) // 400
+		return c.JSON(http.StatusBadRequest, errorResponse{Code: "SELF_TRANSFER", Message: "自分のウォレットには送れません"}) // 400
 	case errors.Is(err, domain.ErrIdempotencyKeyRequired):
 		return c.JSON(http.StatusBadRequest, errorResponse{Code: "IDEMPOTENCY_KEY_REQUIRED", Message: "Idempotency-Key が必要です"}) // 400
 	case errors.Is(err, domain.ErrIdempotencyKeyMismatch):

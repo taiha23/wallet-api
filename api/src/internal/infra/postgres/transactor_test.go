@@ -10,7 +10,7 @@ import (
 	"github.com/taiha23/wallet-api/internal/domain"
 )
 
-// newOwner は、テストごとにちがう人の名前を作る（前回のデータが DB に残っているため）
+// newOwner は、テストごとにちがう人の名前を作る（前回のテストのデータが DB に残っているため）
 func newOwner() string {
 	return fmt.Sprintf("test-%d", time.Now().UnixNano())
 }
@@ -40,7 +40,7 @@ func TestTransactor_Commit(t *testing.T) {
 			return err
 		}
 		tx := &domain.Transaction{Type: domain.TransactionTypeCharge, ToWalletID: w.ID, Amount: 1000}
-		if err := txs.Create(ctx, tx); err != nil { // 明細を記録
+		if err := txs.Create(ctx, tx); err != nil { // 取引明細を記録
 			return err
 		}
 		txID = tx.ID // RETURNING で振られた ID を外に持ち出す
@@ -58,13 +58,13 @@ func TestTransactor_Commit(t *testing.T) {
 	if got.Balance != 1000 {
 		t.Errorf("残高 = %d, want 1000", got.Balance)
 	}
-	// 明細が残っている（DB を直接数える）
+	// 取引明細が残っている（DB を直接数える）
 	var n int64
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM transactions WHERE id = $1`, txID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Errorf("明細の件数 = %d, want 1", n)
+		t.Errorf("取引明細の件数 = %d, want 1", n)
 	}
 }
 
