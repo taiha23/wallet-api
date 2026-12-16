@@ -27,6 +27,10 @@ func writeError(c echo.Context, err error) error {
 		return c.JSON(http.StatusBadRequest, errorResponse{Code: "INVALID_AMOUNT", Message: "金額が正しくありません（1円以上、上限あり）"}) // 400
 	case errors.Is(err, domain.ErrSelfTransfer):
 		return c.JSON(http.StatusBadRequest, errorResponse{Code: "SELF_TRANSFER", Message: "自分の財布には送れません"}) // 400
+	case errors.Is(err, domain.ErrIdempotencyKeyRequired):
+		return c.JSON(http.StatusBadRequest, errorResponse{Code: "IDEMPOTENCY_KEY_REQUIRED", Message: "Idempotency-Key が必要です"}) // 400
+	case errors.Is(err, domain.ErrIdempotencyKeyMismatch):
+		return c.JSON(http.StatusConflict, errorResponse{Code: "IDEMPOTENCY_KEY_MISMATCH", Message: "同じ Idempotency-Key で、内容の違うリクエストは受け付けられません"}) // 409
 	case errors.Is(err, domain.ErrInsufficientBalance):
 		return c.JSON(http.StatusUnprocessableEntity, errorResponse{Code: "INSUFFICIENT_BALANCE", Message: "残高が足りません"}) // 422（ステップ8の送金で使う）
 	default:

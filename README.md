@@ -47,7 +47,7 @@ db/migrations/                … テーブル作成の SQL
 | POST | /wallets | 自分のウォレットを作る（1人1つまで、二重作成は 409） |
 | GET | /wallets/me | 残高を見る |
 | POST | /wallets/me/charges | チャージする（`{"amount": 1000}`、1円以上・1回10万円まで） |
-| POST | /transfers | 送金する（`{"to_wallet_id": 16, "amount": 500}`、残高不足は 422、自分宛ては 400） |
+| POST | /transfers | 送金する（`{"to_wallet_id": 16, "amount": 500}`、残高不足は 422、自分宛ては 400）。見出し `Idempotency-Key` が必須で、同じキーの2回目以降は送金せずに前回の結果を返す（同じキーで内容が違えば 409） |
 
 エラーは `{"code": "INSUFFICIENT_BALANCE", "message": "…"}` の形で返します。
 
@@ -81,7 +81,6 @@ infra と handler のテストは docker の PostgreSQL を使います（`DATAB
 ## これから
 
 - Keycloak を使った認証（JWT の検証）
-- Idempotency-Key による二重送金の防止
 - 取引履歴の API、Swagger（OpenAPI）
 - GitHub Actions でのテストの自動実行
 

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 
 	"github.com/taiha23/wallet-api/internal/domain"
 	"github.com/taiha23/wallet-api/internal/repository"
@@ -14,14 +15,16 @@ type WalletUsecase struct {
 	wallets repository.WalletRepository
 	txs     repository.TransactionRepository
 	tx      repository.Transactor
+	idem    repository.IdempotencyRepository
 }
 
 func NewWalletUsecase(
 	wallets repository.WalletRepository,
 	txs repository.TransactionRepository,
 	tx repository.Transactor,
+	idem repository.IdempotencyRepository,
 ) *WalletUsecase {
-	return &WalletUsecase{wallets: wallets, txs: txs, tx: tx}
+	return &WalletUsecase{wallets: wallets, txs: txs, tx: tx, idem: idem}
 }
 
 // CreateWallet は本人のウォレットを作る。1人1つまで
@@ -69,8 +72,23 @@ func (u *WalletUsecase) Charge(ctx context.Context, ownerSub string, amount int6
 }
 
 // Transfer は、自分の財布から toWalletID の財布へ amount 円送る。
-// 2つの残高の更新と取引明細の記録を、1つのトランザクションで行う
-func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletID int64, amount int64) (*domain.Wallet, error) {
+// 2つの残高の更新と取引明細の記録を、1つのトランザクションで行う。
+// key（Idempotency-Key）が前回と同じなら、送金はせずに前回の結果（今の自分の財布）を返す（二重送金の防止）
+func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletID int64, amount int64, key string) (*domain.Wallet, error) {
+	if key == "" {
+		return nil, domain.ErrIdempotencyKeyRequired
+	}
+	result, err := u.transfer(ctx, ownerSub, toWalletID, amount, key)
+	if errors.Is(err, domain.ErrIdempotencyKeyDuplicated) {
+		// 同じキーがほぼ同時に届き、ほかの送金が先に記録していた。
+		// こちらの送金は取り消し済み（ROLLBACK）なので、前回の結果を返す
+		return u.replay(ctx, ownerSub, toWalletID, amount, key)
+	}
+	return result, err
+}
+
+// transfer は、Transfer の本体（トランザクションの中の手順）
+func (u *WalletUsecase) transfer(ctx context.Context, ownerSub string, toWalletID int64, amount int64, key string) (*domain.Wallet, error) {
 	var result *domain.Wallet
 	err := u.tx.WithinTx(ctx, func(ctx context.Context) error {
 		// ① 自分の財布の ID を知る（ここではまだロックしない）
@@ -103,7 +121,21 @@ func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletI
 			from, to = second, first
 		}
 
-		// ③ お金のルール（domain）：送る側を減らし、受け取る側を増やす
+		// ③ 同じキーを前に使っていたら、送金はせずに前回の結果を返す。
+		//    ロックのあとに調べるので、同じキーの2回目は、1回目が終わるのを待ってから調べることになる
+		prev, err := u.idem.Find(ctx, from.ID, key)
+		if err != nil {
+			return err
+		}
+		if prev != nil {
+			if prev.ToWalletID != toWalletID || prev.Amount != amount {
+				return domain.ErrIdempotencyKeyMismatch // 同じキーで中身が違う（キーの使い回しの間違い）
+			}
+			result = from // 何も変えずに、今の自分の財布を返す
+			return nil
+		}
+
+		// ④ お金のルール（domain）：送る側を減らし、受け取る側を増やす
 		if err := from.Withdraw(amount); err != nil { // 0円以下・残高不足はここでエラー
 			return err
 		}
@@ -111,7 +143,7 @@ func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletI
 			return err
 		}
 
-		// ④ 2つの残高を保存する
+		// ⑤ 2つの残高を保存する
 		if err := u.wallets.UpdateBalance(ctx, from); err != nil {
 			return err
 		}
@@ -119,13 +151,19 @@ func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletI
 			return err
 		}
 
-		// ⑤ 取引明細を1行残す
-		if err := u.txs.Create(ctx, &domain.Transaction{
+		// ⑥ 取引明細を1行残す
+		t := &domain.Transaction{
 			Type:         domain.TransactionTypeTransfer,
 			FromWalletID: &from.ID, // FromWalletID はポインタ型（チャージのときは nil）なので & を付ける
 			ToWalletID:   to.ID,
 			Amount:       amount,
-		}); err != nil {
+		}
+		if err := u.txs.Create(ctx, t); err != nil { // 書いたあと、t.ID に取引の ID が入る
+			return err
+		}
+
+		// ⑦ キーと取引を結び付けて記録する。同じキーが先に記録されていたら、ここでエラーになり、①〜⑥は取り消される
+		if err := u.idem.Create(ctx, from.ID, key, t.ID); err != nil {
 			return err
 		}
 		result = from
@@ -135,4 +173,23 @@ func (u *WalletUsecase) Transfer(ctx context.Context, ownerSub string, toWalletI
 		return nil, err
 	}
 	return result, nil
+}
+
+// replay は、同じキーで先に記録された送金の結果（今の自分の財布）を返す
+func (u *WalletUsecase) replay(ctx context.Context, ownerSub string, toWalletID int64, amount int64, key string) (*domain.Wallet, error) {
+	me, err := u.wallets.FindByOwnerSub(ctx, ownerSub)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := u.idem.Find(ctx, me.ID, key)
+	if err != nil {
+		return nil, err
+	}
+	if prev == nil { // 記録があるはずなのに見つからない（通常は起きない）
+		return nil, domain.ErrIdempotencyKeyDuplicated
+	}
+	if prev.ToWalletID != toWalletID || prev.Amount != amount {
+		return nil, domain.ErrIdempotencyKeyMismatch
+	}
+	return me, nil
 }

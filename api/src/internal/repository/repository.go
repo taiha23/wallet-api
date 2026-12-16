@@ -23,6 +23,14 @@ type TransactionRepository interface {
 	Create(ctx context.Context, t *domain.Transaction) error
 }
 
+// IdempotencyRepository は、二重送金を防ぐキー（Idempotency-Key）の読み書きの窓口
+type IdempotencyRepository interface {
+	// Find は、その財布でそのキーを使った取引を返す。まだ使っていなければ nil を返す（エラーではない）
+	Find(ctx context.Context, walletID int64, key string) (*domain.Transaction, error)
+	// Create は、キーと取引を結び付けて記録する。同じキーがすでにあれば domain.ErrIdempotencyKeyDuplicated を返す
+	Create(ctx context.Context, walletID int64, key string, transactionID int64) error
+}
+
 // Transactor は fn を1つのDBトランザクションで実行する。
 // fn がエラーを返したらロールバックする
 type Transactor interface {

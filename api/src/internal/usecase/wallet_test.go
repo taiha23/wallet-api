@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/taiha23/wallet-api/internal/domain"
@@ -66,7 +67,36 @@ type fakeTxRepo struct {
 }
 
 func (r *fakeTxRepo) Create(ctx context.Context, t *domain.Transaction) error {
+	t.ID = int64(len(r.created) + 1) // DB と同じく、書いたあとに取引の ID を入れる
 	r.created = append(r.created, *t)
+	return nil
+}
+
+// fakeIdemRepo は、二重送金を防ぐキーの偽物。「財布の ID とキー」の組を map のキーにする
+type fakeIdemRepo struct {
+	txs     *fakeTxRepo // キーに結び付いた取引を探すために、取引の偽物も見る
+	records map[string]int64
+}
+
+func idemKey(walletID int64, key string) string {
+	return fmt.Sprintf("%d/%s", walletID, key)
+}
+
+func (r *fakeIdemRepo) Find(ctx context.Context, walletID int64, key string) (*domain.Transaction, error) {
+	id, ok := r.records[idemKey(walletID, key)]
+	if !ok {
+		return nil, nil // まだ使っていないキー
+	}
+	c := r.txs.created[id-1] // DB と同じく、写しを返す
+	return &c, nil
+}
+
+func (r *fakeIdemRepo) Create(ctx context.Context, walletID int64, key string, transactionID int64) error {
+	k := idemKey(walletID, key)
+	if _, ok := r.records[k]; ok {
+		return domain.ErrIdempotencyKeyDuplicated
+	}
+	r.records[k] = transactionID
 	return nil
 }
 
@@ -79,7 +109,8 @@ func (fakeTransactor) WithinTx(ctx context.Context, fn func(ctx context.Context)
 func newTestUsecase() (*WalletUsecase, *fakeWalletRepo, *fakeTxRepo) {
 	wallets := newFakeWalletRepo()
 	txs := &fakeTxRepo{}
-	return NewWalletUsecase(wallets, txs, fakeTransactor{}), wallets, txs
+	idem := &fakeIdemRepo{txs: txs, records: map[string]int64{}}
+	return NewWalletUsecase(wallets, txs, fakeTransactor{}, idem), wallets, txs
 }
 
 // ---- テスト ----
@@ -187,7 +218,7 @@ func TestTransfer(t *testing.T) {
 			// 表の名前から、送り先の財布 ID を決める
 			toID := map[string]int64{"bob": bob.ID, "self": alice.ID, "nobody": 999, "nobody-small": 0}[tt.to]
 
-			_, err = uc.Transfer(ctx, "alice", toID, tt.amount)
+			_, err = uc.Transfer(ctx, "alice", toID, tt.amount, "key-1")
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -223,7 +254,7 @@ func TestTransfer_FromLargerID(t *testing.T) {
 	}
 	wallets.byOwner["bob"].Balance = 1000 // 偽物の DB に直接入れる
 
-	got, err := uc.Transfer(ctx, "bob", alice.ID, 300)
+	got, err := uc.Transfer(ctx, "bob", alice.ID, 300, "key-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +275,100 @@ func TestTransfer_FromLargerID(t *testing.T) {
 // 送り元（自分）の財布がないときは「見つからない」
 func TestTransfer_NoWallet(t *testing.T) {
 	uc, _, _ := newTestUsecase()
-	if _, err := uc.Transfer(context.Background(), "nobody", 1, 100); !errors.Is(err, domain.ErrWalletNotFound) {
+	if _, err := uc.Transfer(context.Background(), "nobody", 1, 100, "key-1"); !errors.Is(err, domain.ErrWalletNotFound) {
 		t.Errorf("err = %v, want %v", err, domain.ErrWalletNotFound)
+	}
+}
+
+// ---- 二重送金の防止（Idempotency-Key） ----
+
+// newAliceAndBob は、alice（残高1000）と bob（残高0）を用意する
+func newAliceAndBob(t *testing.T) (*WalletUsecase, *fakeWalletRepo, *fakeTxRepo, *domain.Wallet) {
+	t.Helper()
+	uc, wallets, txs := newTestUsecase()
+	ctx := context.Background()
+	if _, err := uc.CreateWallet(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	bob, err := uc.CreateWallet(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wallets.byOwner["alice"].Balance = 1000 // 偽物の DB に直接入れる
+	return uc, wallets, txs, bob
+}
+
+// キーが付いていなければ、送金しない
+func TestTransfer_IdempotencyKeyRequired(t *testing.T) {
+	uc, wallets, txs, bob := newAliceAndBob(t)
+	_, err := uc.Transfer(context.Background(), "alice", bob.ID, 300, "")
+	if !errors.Is(err, domain.ErrIdempotencyKeyRequired) {
+		t.Fatalf("err = %v, want %v", err, domain.ErrIdempotencyKeyRequired)
+	}
+	if got := wallets.byOwner["alice"].Balance; got != 1000 {
+		t.Errorf("alice の残高 = %d, want 1000", got)
+	}
+	if len(txs.created) != 0 {
+		t.Errorf("取引の記録数 = %d, want 0", len(txs.created))
+	}
+}
+
+// 同じキーで2回送っても、送金は1回だけ。2回目は前回の結果（今の財布）を返す
+func TestTransfer_SameKeyTwice(t *testing.T) {
+	uc, wallets, txs, bob := newAliceAndBob(t)
+	ctx := context.Background()
+	for i := 1; i <= 2; i++ {
+		got, err := uc.Transfer(ctx, "alice", bob.ID, 300, "key-1")
+		if err != nil {
+			t.Fatalf("%d回目: err = %v", i, err)
+		}
+		if got.Balance != 700 {
+			t.Errorf("%d回目: 返ってきた残高 = %d, want 700", i, got.Balance)
+		}
+	}
+	if got := wallets.byOwner["alice"].Balance; got != 700 {
+		t.Errorf("alice の残高 = %d, want 700（2回引かれていない）", got)
+	}
+	if got := wallets.byOwner["bob"].Balance; got != 300 {
+		t.Errorf("bob の残高 = %d, want 300", got)
+	}
+	if len(txs.created) != 1 {
+		t.Errorf("取引の記録数 = %d, want 1", len(txs.created))
+	}
+}
+
+// 同じキーで、金額や送り先が前回と違えばエラー（キーの使い回しの間違い）
+func TestTransfer_SameKeyDifferentBody(t *testing.T) {
+	uc, wallets, txs, bob := newAliceAndBob(t)
+	ctx := context.Background()
+	if _, err := uc.Transfer(ctx, "alice", bob.ID, 300, "key-1"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := uc.Transfer(ctx, "alice", bob.ID, 100, "key-1") // 金額だけ違う
+	if !errors.Is(err, domain.ErrIdempotencyKeyMismatch) {
+		t.Fatalf("err = %v, want %v", err, domain.ErrIdempotencyKeyMismatch)
+	}
+	if got := wallets.byOwner["alice"].Balance; got != 700 {
+		t.Errorf("alice の残高 = %d, want 700（2回目は送っていない）", got)
+	}
+	if len(txs.created) != 1 {
+		t.Errorf("取引の記録数 = %d, want 1", len(txs.created))
+	}
+}
+
+// 違うキーなら、同じ金額でも別の送金として2回送る
+func TestTransfer_DifferentKeys(t *testing.T) {
+	uc, wallets, txs, bob := newAliceAndBob(t)
+	ctx := context.Background()
+	for _, key := range []string{"key-1", "key-2"} {
+		if _, err := uc.Transfer(ctx, "alice", bob.ID, 300, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := wallets.byOwner["alice"].Balance; got != 400 {
+		t.Errorf("alice の残高 = %d, want 400", got)
+	}
+	if len(txs.created) != 2 {
+		t.Errorf("取引の記録数 = %d, want 2", len(txs.created))
 	}
 }

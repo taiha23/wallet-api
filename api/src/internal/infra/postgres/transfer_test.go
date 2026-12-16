@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -17,6 +18,7 @@ func newUsecase(t *testing.T) *usecase.WalletUsecase {
 		NewWalletRepository(pool),
 		NewTransactionRepository(pool),
 		NewTransactor(pool),
+		NewIdempotencyRepository(pool),
 	)
 }
 
@@ -50,11 +52,11 @@ func TestTransfer_Concurrent(t *testing.T) {
 	var wg sync.WaitGroup       // 20個が全部終わるのを待つための数取り
 	for i := 0; i < n; i++ {
 		wg.Add(1)
-		go func() { // go を付けると、この関数を別の流れで同時に動かす（ゴルーチン）
+		go func(i int) { // go を付けると、この関数を別の流れで同時に動かす（ゴルーチン）
 			defer wg.Done()
-			_, err := uc.Transfer(ctx, from, to.ID, 100)
+			_, err := uc.Transfer(ctx, from, to.ID, 100, fmt.Sprintf("key-%d", i)) // 20回とも別の送金なので、キーも別々
 			errs <- err // 結果を入れ物に入れる
-		}()
+		}(i)
 	}
 	wg.Wait()   // 20個すべてが終わるまで待つ
 	close(errs) // もう入れないので閉じる（下の range が終われるように）
@@ -99,16 +101,16 @@ func TestTransfer_NoDeadlock(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(2)
-		go func() { // A → B
+		go func(i int) { // A → B
 			defer wg.Done()
-			_, err := uc.Transfer(ctx, a.OwnerSub, b.ID, 100)
+			_, err := uc.Transfer(ctx, a.OwnerSub, b.ID, 100, fmt.Sprintf("a-%d", i))
 			errs <- err
-		}()
-		go func() { // B → A
+		}(i)
+		go func(i int) { // B → A
 			defer wg.Done()
-			_, err := uc.Transfer(ctx, b.OwnerSub, a.ID, 100)
+			_, err := uc.Transfer(ctx, b.OwnerSub, a.ID, 100, fmt.Sprintf("b-%d", i))
 			errs <- err
-		}()
+		}(i)
 	}
 	wg.Wait()
 	close(errs)
@@ -129,5 +131,46 @@ func TestTransfer_NoDeadlock(t *testing.T) {
 	}
 	if aw.Balance != 1000 || bw.Balance != 1000 {
 		t.Errorf("A %d 円・B %d 円, want 1000 円・1000 円", aw.Balance, bw.Balance)
+	}
+}
+
+// 同じキーの送金が、ほぼ同時に10回届いても、送金は1回だけ。
+// 10回ともエラーにならず、前回の結果（今の財布）を返す
+func TestTransfer_SameKeyConcurrent(t *testing.T) {
+	uc := newUsecase(t)
+	ctx := context.Background()
+	from := newOwner()
+	newWalletWith(t, uc, from, 1000)
+	to := newWalletWith(t, uc, newOwner(), 0)
+
+	const n = 10
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := uc.Transfer(ctx, from, to.ID, 300, "same-key") // 10回とも同じキー
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Errorf("エラー: %v", err)
+		}
+	}
+	fw, err := uc.GetWallet(ctx, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw, err := uc.GetWallet(ctx, to.OwnerSub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fw.Balance != 700 || tw.Balance != 300 {
+		t.Errorf("送り元 %d 円・送り先 %d 円, want 700 円・300 円（1回だけ送る）", fw.Balance, tw.Balance)
 	}
 }

@@ -43,6 +43,7 @@ func newServer(pool *pgxpool.Pool) *echo.Echo {
 		postgres.NewWalletRepository(pool),
 		postgres.NewTransactionRepository(pool),
 		postgres.NewTransactor(pool),
+		postgres.NewIdempotencyRepository(pool),
 	)
 	e := echo.New()
 	NewWalletHandler(uc).Register(e, DevAuth)
@@ -61,12 +62,16 @@ func newOwner() string {
 }
 
 // call は、リクエストを1回送って、返ってきた結果（ステータスと本文）を返す。
-// owner が空なら X-User-Sub を付けない（＝本人が分からないリクエスト）
-func call(e *echo.Echo, method, path, owner, body string) *httptest.ResponseRecorder {
+// owner が空なら X-User-Sub を付けない（＝本人が分からないリクエスト）。
+// key が空なら Idempotency-Key を付けない
+func call(e *echo.Echo, method, path, owner, body, key string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	if owner != "" {
 		req.Header.Set("X-User-Sub", owner)
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	rec := httptest.NewRecorder() // 返ってきた結果を書き留める入れ物
 	e.ServeHTTP(rec, req)         // サーバーを起動せずに、Echo に直接リクエストを渡す
@@ -83,7 +88,7 @@ type apiResponse struct {
 // mustCreate は、ウォレットを作って ID を返す（送金のテストの準備用）
 func mustCreate(t *testing.T, e *echo.Echo, owner string) int64 {
 	t.Helper()
-	rec := call(e, http.MethodPost, "/wallets", owner, "")
+	rec := call(e, http.MethodPost, "/wallets", owner, "", "")
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("ウォレットを作れない: status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -104,6 +109,7 @@ type apiCase struct {
 	wantStatus  int
 	wantBalance int64  // 成功のときの残高
 	wantCode    string // エラーのときの code（成功なら空）
+	key         string // Idempotency-Key（送金のときに使う。空なら付けない）
 }
 
 // runCases は、表の行を上から順に実行して確かめる
@@ -111,7 +117,7 @@ func runCases(t *testing.T, e *echo.Echo, tests []apiCase) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := call(e, tt.method, tt.path, tt.owner, tt.body)
+			rec := call(e, tt.method, tt.path, tt.owner, tt.body, tt.key)
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d（body = %s）", rec.Code, tt.wantStatus, rec.Body.String())
 			}
@@ -135,14 +141,14 @@ func TestWalletAPI(t *testing.T) {
 	owner := newOwner()
 
 	runCases(t, e, []apiCase{
-		{"本人が分からない", http.MethodGet, "/wallets/me", "", "", http.StatusUnauthorized, 0, "UNAUTHORIZED"},
-		{"作る前は見つからない", http.MethodGet, "/wallets/me", owner, "", http.StatusNotFound, 0, "WALLET_NOT_FOUND"},
-		{"ウォレットを作る", http.MethodPost, "/wallets", owner, "", http.StatusCreated, 0, ""},
-		{"2回目はもうある", http.MethodPost, "/wallets", owner, "", http.StatusConflict, 0, "WALLET_ALREADY_EXISTS"},
-		{"残高を見る", http.MethodGet, "/wallets/me", owner, "", http.StatusOK, 0, ""},
-		{"1000円チャージ", http.MethodPost, "/wallets/me/charges", owner, `{"amount": 1000}`, http.StatusOK, 1000, ""},
-		{"0円はエラー", http.MethodPost, "/wallets/me/charges", owner, `{"amount": 0}`, http.StatusBadRequest, 0, "INVALID_AMOUNT"},
-		{"JSON の形が違う", http.MethodPost, "/wallets/me/charges", owner, `{"amount": "abc"}`, http.StatusBadRequest, 0, "INVALID_REQUEST"},
+		{"本人が分からない", http.MethodGet, "/wallets/me", "", "", http.StatusUnauthorized, 0, "UNAUTHORIZED", ""},
+		{"作る前は見つからない", http.MethodGet, "/wallets/me", owner, "", http.StatusNotFound, 0, "WALLET_NOT_FOUND", ""},
+		{"ウォレットを作る", http.MethodPost, "/wallets", owner, "", http.StatusCreated, 0, "", ""},
+		{"2回目はもうある", http.MethodPost, "/wallets", owner, "", http.StatusConflict, 0, "WALLET_ALREADY_EXISTS", ""},
+		{"残高を見る", http.MethodGet, "/wallets/me", owner, "", http.StatusOK, 0, "", ""},
+		{"1000円チャージ", http.MethodPost, "/wallets/me/charges", owner, `{"amount": 1000}`, http.StatusOK, 1000, "", ""},
+		{"0円はエラー", http.MethodPost, "/wallets/me/charges", owner, `{"amount": 0}`, http.StatusBadRequest, 0, "INVALID_AMOUNT", ""},
+		{"JSON の形が違う", http.MethodPost, "/wallets/me/charges", owner, `{"amount": "abc"}`, http.StatusBadRequest, 0, "INVALID_REQUEST", ""},
 	})
 }
 
@@ -152,7 +158,7 @@ func TestTransferAPI(t *testing.T) {
 	alice, bob := newOwner()+"-alice", newOwner()+"-bob"
 	aliceID := mustCreate(t, e, alice)
 	bobID := mustCreate(t, e, bob)
-	if rec := call(e, http.MethodPost, "/wallets/me/charges", alice, `{"amount": 1000}`); rec.Code != http.StatusOK {
+	if rec := call(e, http.MethodPost, "/wallets/me/charges", alice, `{"amount": 1000}`, ""); rec.Code != http.StatusOK {
 		t.Fatalf("チャージできない: status = %d", rec.Code)
 	}
 
@@ -162,11 +168,14 @@ func TestTransferAPI(t *testing.T) {
 	}
 
 	runCases(t, e, []apiCase{
-		{"500円送る", http.MethodPost, "/transfers", alice, transfer(bobID, 500), http.StatusOK, 500, ""},
-		{"残高不足", http.MethodPost, "/transfers", alice, transfer(bobID, 1000), http.StatusUnprocessableEntity, 0, "INSUFFICIENT_BALANCE"},
-		{"自分には送れない", http.MethodPost, "/transfers", alice, transfer(aliceID, 100), http.StatusBadRequest, 0, "SELF_TRANSFER"},
-		{"送り先がいない", http.MethodPost, "/transfers", alice, transfer(-1, 100), http.StatusNotFound, 0, "WALLET_NOT_FOUND"},
-		{"JSON の形が違う", http.MethodPost, "/transfers", alice, `{"to_wallet_id": "abc"}`, http.StatusBadRequest, 0, "INVALID_REQUEST"},
+		{"500円送る", http.MethodPost, "/transfers", alice, transfer(bobID, 500), http.StatusOK, 500, "", "key-1"},
+		{"同じキーでもう一度（送金しない）", http.MethodPost, "/transfers", alice, transfer(bobID, 500), http.StatusOK, 500, "", "key-1"},
+		{"同じキーで金額が違う", http.MethodPost, "/transfers", alice, transfer(bobID, 100), http.StatusConflict, 0, "IDEMPOTENCY_KEY_MISMATCH", "key-1"},
+		{"キーがない", http.MethodPost, "/transfers", alice, transfer(bobID, 100), http.StatusBadRequest, 0, "IDEMPOTENCY_KEY_REQUIRED", ""},
+		{"残高不足", http.MethodPost, "/transfers", alice, transfer(bobID, 1000), http.StatusUnprocessableEntity, 0, "INSUFFICIENT_BALANCE", "key-2"},
+		{"自分には送れない", http.MethodPost, "/transfers", alice, transfer(aliceID, 100), http.StatusBadRequest, 0, "SELF_TRANSFER", "key-3"},
+		{"送り先がいない", http.MethodPost, "/transfers", alice, transfer(-1, 100), http.StatusNotFound, 0, "WALLET_NOT_FOUND", "key-4"},
+		{"JSON の形が違う", http.MethodPost, "/transfers", alice, `{"to_wallet_id": "abc"}`, http.StatusBadRequest, 0, "INVALID_REQUEST", "key-5"},
 	})
 }
 
@@ -177,6 +186,6 @@ func TestInternalError(t *testing.T) {
 	e := newServer(pool)
 
 	runCases(t, e, []apiCase{
-		{"DB が使えない", http.MethodGet, "/wallets/me", newOwner(), "", http.StatusInternalServerError, 0, "INTERNAL_ERROR"},
+		{"DB が使えない", http.MethodGet, "/wallets/me", newOwner(), "", http.StatusInternalServerError, 0, "INTERNAL_ERROR", ""},
 	})
 }

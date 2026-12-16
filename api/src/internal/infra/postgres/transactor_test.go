@@ -163,4 +163,12 @@ func TestClosedPool(t *testing.T) {
 	if called {
 		t.Error("BEGIN できないのに、渡した処理が実行された")
 	}
+
+	idem := NewIdempotencyRepository(pool)
+	if _, err := idem.Find(ctx, 1, "key"); err == nil {
+		t.Error("IdempotencyRepository.Find: err = nil, want DB のエラー")
+	}
+	if err := idem.Create(ctx, 1, "key", 1); err == nil || errors.Is(err, domain.ErrIdempotencyKeyDuplicated) {
+		t.Errorf("IdempotencyRepository.Create: err = %v, want DB のエラー", err)
+	}
 }

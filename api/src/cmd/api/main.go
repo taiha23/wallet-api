@@ -29,6 +29,7 @@ func main() {
 		postgres.NewWalletRepository(pool),
 		postgres.NewTransactionRepository(pool),
 		postgres.NewTransactor(pool),
+		postgres.NewIdempotencyRepository(pool),
 	)
 	walletH := handler.NewWalletHandler(walletUC)
 
